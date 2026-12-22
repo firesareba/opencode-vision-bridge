@@ -636,6 +636,8 @@ export function createVisionBridgePlugin(deps = {}) {
         };
     };
 }
+export const id = "opencode-vision-bridge";
 export const VisionBridgePlugin = createVisionBridgePlugin();
+export const server = VisionBridgePlugin;
 export default VisionBridgePlugin;
 //# sourceMappingURL=index.js.map

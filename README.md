@@ -24,23 +24,29 @@ npm install
 npm run build
 ```
 
-Then register it in your `~/.config/opencode/opencode.json` / `opencode.jsonc` (or project `opencode.json`):
+Then register the **plugin directory** (OpenCode v2 requires a directory path, not a single `.js` file) in your `~/.config/opencode/opencode.json` / `opencode.jsonc`:
 
 ```json
 {
   "plugins": [
-    [
-      "/Users/simha/Documents/Opencode Plugin/dist/index.js",
-      {
-        "provider": "gemini",
-        "model": "gemma-4-26b-a4b-it"
-      }
-    ]
+    "/Users/simha/Documents/Opencode Plugin"
   ]
 }
 ```
 
-Set your API key in your environment (`export GEMINI_API_KEY="..."` or `export OPENCODE_VISION_API_KEY="..."`) — never commit API keys into git or plugin configs.
+Then configure your vision model in `~/.config/opencode/vision-bridge.json` (local, `chmod 600`, never committed to git):
+
+```json
+{
+  "provider": "gemini",
+  "model": "gemma-4-26b-a4b-it",
+  "apiKey": "your_google_ai_studio_api_key_here",
+  "maxAutoDescribePerTurn": 3,
+  "maxImageDimension": 1280
+}
+```
+
+You can also use environment variables (`export GEMINI_API_KEY="..."` or `export OPENCODE_VISION_API_KEY="..."`) or OpenCode v1 tuple syntax (`["...", { ... }]`).
 
 Or drop a re-export file into `~/.config/opencode/plugins/vision-bridge.ts` and configure via environment variables.
 

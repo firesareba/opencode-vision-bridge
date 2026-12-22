@@ -809,6 +809,10 @@ export function createVisionBridgePlugin(deps: CreatePluginDeps = {}): Plugin {
   };
 }
 
+export const id = "opencode-vision-bridge";
+
 export const VisionBridgePlugin: Plugin = createVisionBridgePlugin();
+
+export const server: Plugin = VisionBridgePlugin;
 
 export default VisionBridgePlugin;

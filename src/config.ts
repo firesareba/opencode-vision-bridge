@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import type { ImageDetail, VisionBridgeConfig, VisionProvider } from "./types.js";
 
 export const DEFAULT_VISION_SYSTEM_PROMPT =
@@ -89,17 +91,43 @@ function resolveApiKey(
   return parseString(env.OPENAI_API_KEY);
 }
 
+function loadLocalConfigFile(env: NodeJS.ProcessEnv): Record<string, unknown> {
+  const explicitPath = parseString(env.OPENCODE_VISION_CONFIG);
+  const xdg = parseString(env.XDG_CONFIG_HOME);
+  const home = parseString(env.HOME);
+  const configPath =
+    explicitPath ??
+    (xdg
+      ? path.join(xdg, "opencode", "vision-bridge.json")
+      : home
+        ? path.join(home, ".config", "opencode", "vision-bridge.json")
+        : undefined);
+  if (!configPath) return {};
+  try {
+    const raw = readFileSync(configPath, "utf8");
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    // Missing or unreadable optional config file — ignore cleanly
+  }
+  return {};
+}
+
 /**
  * Resolves plugin configuration by merging:
  *   1. Plugin options from opencode.json (`["opencode-vision-bridge", { ... }]`)
  *   2. `OPENCODE_VISION_*` environment variables
- *   3. Provider-specific defaults
+ *   3. Optional local config file (`~/.config/opencode/vision-bridge.json`)
+ *   4. Provider-specific defaults
  */
 export function resolveConfig(
   rawOptions?: Record<string, unknown>,
   env: NodeJS.ProcessEnv = process.env,
 ): VisionBridgeConfig {
-  const opts = rawOptions ?? {};
+  const fileOpts = loadLocalConfigFile(env);
+  const opts = { ...fileOpts, ...(rawOptions ?? {}) };
 
   const provider = parseProvider(opts.provider ?? env.OPENCODE_VISION_PROVIDER);
   const baseURL = (

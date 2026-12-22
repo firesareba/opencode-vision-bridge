@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.2.1] - 2026-12-22
+
+### Fixed
+- OpenCode v2 compatibility: exported `id` and `server` alongside the default export so OpenCode v2 discovers and displays `opencode-vision-bridge` when registered by directory path in `"plugins"`.
+- Added optional local config file loading from `~/.config/opencode/vision-bridge.json` (or `OPENCODE_VISION_CONFIG`) so OpenCode v2 string-only `"plugins"` entries work cleanly without putting API keys inside `opencode.json`.
+
 ## [1.2.0] - 2026-12-22
 
 ### Added

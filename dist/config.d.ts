@@ -5,7 +5,8 @@ export declare const DEFAULT_DESCRIBE_PROMPT = "Briefly and accurately describe 
  * Resolves plugin configuration by merging:
  *   1. Plugin options from opencode.json (`["opencode-vision-bridge", { ... }]`)
  *   2. `OPENCODE_VISION_*` environment variables
- *   3. Provider-specific defaults
+ *   3. Optional local config file (`~/.config/opencode/vision-bridge.json`)
+ *   4. Provider-specific defaults
  */
 export declare function resolveConfig(rawOptions?: Record<string, unknown>, env?: NodeJS.ProcessEnv): VisionBridgeConfig;
 /**

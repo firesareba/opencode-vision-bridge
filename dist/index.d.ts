@@ -14,6 +14,8 @@ export interface CreatePluginDeps {
  * Accepts optional injected dependencies (`fetchImpl`, `env`) for testing.
  */
 export declare function createVisionBridgePlugin(deps?: CreatePluginDeps): Plugin;
+export declare const id = "opencode-vision-bridge";
 export declare const VisionBridgePlugin: Plugin;
+export declare const server: Plugin;
 export default VisionBridgePlugin;
 //# sourceMappingURL=index.d.ts.map

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 export const DEFAULT_VISION_SYSTEM_PROMPT = "You are a dedicated image inspection assistant. Answer accurately and concisely based only on the provided image(s). Quote visible text, numbers, UI labels, and error messages verbatim when relevant.";
 export const DEFAULT_DESCRIBE_PROMPT = "Briefly and accurately describe what is in this image so a text-only coding assistant understands the key context. Include any visible error messages, UI labels, code, diagrams, or notable details verbatim.";
 const DEFAULT_BASE_URLS = {
@@ -76,14 +78,40 @@ function resolveApiKey(provider, options, env) {
     }
     return parseString(env.OPENAI_API_KEY);
 }
+function loadLocalConfigFile(env) {
+    const explicitPath = parseString(env.OPENCODE_VISION_CONFIG);
+    const xdg = parseString(env.XDG_CONFIG_HOME);
+    const home = parseString(env.HOME);
+    const configPath = explicitPath ??
+        (xdg
+            ? path.join(xdg, "opencode", "vision-bridge.json")
+            : home
+                ? path.join(home, ".config", "opencode", "vision-bridge.json")
+                : undefined);
+    if (!configPath)
+        return {};
+    try {
+        const raw = readFileSync(configPath, "utf8");
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            return parsed;
+        }
+    }
+    catch {
+        // Missing or unreadable optional config file — ignore cleanly
+    }
+    return {};
+}
 /**
  * Resolves plugin configuration by merging:
  *   1. Plugin options from opencode.json (`["opencode-vision-bridge", { ... }]`)
  *   2. `OPENCODE_VISION_*` environment variables
- *   3. Provider-specific defaults
+ *   3. Optional local config file (`~/.config/opencode/vision-bridge.json`)
+ *   4. Provider-specific defaults
  */
 export function resolveConfig(rawOptions, env = process.env) {
-    const opts = rawOptions ?? {};
+    const fileOpts = loadLocalConfigFile(env);
+    const opts = { ...fileOpts, ...(rawOptions ?? {}) };
     const provider = parseProvider(opts.provider ?? env.OPENCODE_VISION_PROVIDER);
     const baseURL = (parseString(opts.baseURL) ??
         parseString(opts.baseUrl) ??

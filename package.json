@@ -1,6 +1,6 @@
 {
   "name": "opencode-vision-bridge",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "OpenCode plugin that intercepts all images (chat attachments, MCP outputs, tool attachments, base64 data URIs) and routes them to a separate, isolated vision model so non-multimodal main models can inspect images via tool calls.",
   "type": "module",
   "main": "./dist/index.js",
