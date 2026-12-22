@@ -1,0 +1,15 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+## [1.0.0] - 2026-12-22
+
+### Added
+- Initial release of `opencode-vision-bridge`.
+- Intercepts images from chat attachments (`chat.message`), inline `data:image/...;base64,...` strings in MCP/shell outputs (`tool.execute.after`), `read` image file reads, and `tool` result `state.attachments` (`experimental.chat.messages.transform`).
+- Dedicated, isolated vision client supporting Google AI Studio / Gemini (`gemma-4-26b-a4b-it`, `gemini-2.5-flash`, etc.), OpenAI-compatible APIs (OpenAI, OpenRouter, Ollama `/v1`, LM Studio, vLLM, llama.cpp), and Anthropic.
+- Zero-bloat vision calls: sends only the tiny vision system instruction, the image(s), and the prompt — never OpenCode's system prompt, MCP servers, tools, or chat history.
+- Session-scoped `ImageStore` with SHA-256 deduplication, in-flight summary promise deduplication, configurable eviction, and cleanup on `session.deleted`.
+- Custom tools for the main model: `vision_ask` (targeted follow-up Q&A on captured image IDs, local file paths, or URLs) and `vision_list_images`.
+- Safe fallback: even if the vision model is unconfigured or errors out, raw image bytes are still stripped before reaching the main model.
+- Unit test suite (`npm test`) covering image detection, caching, provider isolation, hooks, and tool execution.
