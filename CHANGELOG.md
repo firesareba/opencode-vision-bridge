@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.2.0] - 2026-12-22
+
+### Added
+- Automatic image resolution downscaling (`src/image-resize.ts`) using built-in `sips` on macOS (with ImageMagick fallback on Linux/other platforms) so full-resolution screenshots are never pumped straight into the vision model.
+- New options: `maxImageDimension` (default `1280`, env `OPENCODE_VISION_MAX_DIMENSION`), `imageQuality` (default `85`, env `OPENCODE_VISION_IMAGE_QUALITY`), and `convertLargePngToJpeg` (default `true`, env `OPENCODE_VISION_CONVERT_LARGE_PNG_TO_JPEG`).
+- Skips tiny images (<16 KB), GIFs, and SVGs safely, and falls back to the original image if resizing fails.
+
 ## [1.1.0] - 2026-12-22
 
 ### Added

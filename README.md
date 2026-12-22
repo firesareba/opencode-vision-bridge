@@ -63,6 +63,9 @@ Every setting can be passed as a plugin option in `opencode.json` or via environ
 | `detail` | `OPENCODE_VISION_DETAIL` | `"auto"` | `"low"`, `"high"`, or `"auto"` (OpenAI-compatible APIs) |
 | `timeoutMs` | `OPENCODE_VISION_TIMEOUT_MS` | `60000` | Timeout per vision request |
 | `maxImagesPerSession` | `OPENCODE_VISION_MAX_IMAGES_PER_SESSION` | `50` | Max cached images per session before oldest are evicted |
+| `maxImageDimension` | `OPENCODE_VISION_MAX_DIMENSION` | `1280` | Caps the longest edge (width or height) in pixels before sending to the vision model (`0` disables resizing). Uses built-in `sips` on macOS and ImageMagick elsewhere. |
+| `imageQuality` | `OPENCODE_VISION_IMAGE_QUALITY` | `85` | JPEG compression quality (`10`–`100`) when downscaling or compressing large PNGs |
+| `convertLargePngToJpeg` | `OPENCODE_VISION_CONVERT_LARGE_PNG_TO_JPEG` | `true` | Automatically converts large PNGs (>512 KB) to JPEG for faster, smaller vision requests |
 | `visionSystemPrompt` | `OPENCODE_VISION_SYSTEM_PROMPT` | Short vision prompt | Tiny system instruction sent **only** to the vision model |
 | `defaultDescribePrompt` | `OPENCODE_VISION_DEFAULT_PROMPT` | Concise describe prompt | Prompt used for initial auto-description |
 | `injectSystemHint` | `OPENCODE_VISION_INJECT_SYSTEM_HINT` | `true` | Appends a 3-line hint to the main model explaining `vision_ask` |

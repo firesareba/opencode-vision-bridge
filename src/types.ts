@@ -25,6 +25,12 @@ export interface VisionBridgeConfig {
   timeoutMs: number;
   /** Maximum number of images cached per session before evicting the oldest. Default: 50. */
   maxImagesPerSession: number;
+  /** Cap the longest edge (width or height) of every image sent to the vision model in pixels. Set to 0 to disable resizing. Default: 1280. */
+  maxImageDimension: number;
+  /** Compression quality (10-100) for JPEG output when downscaling or compressing large PNGs. Default: 85. */
+  imageQuality: number;
+  /** Automatically convert large PNGs (>512 KB) to JPEG when sending to the vision model. Default: true. */
+  convertLargePngToJpeg: boolean;
   /** Tiny system instruction sent ONLY to the vision model. Never includes OpenCode's system prompt or MCP tools. */
   visionSystemPrompt: string;
   /** Prompt sent on automatic initial image description. */

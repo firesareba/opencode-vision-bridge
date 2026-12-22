@@ -4,9 +4,11 @@ import { tool } from "@opencode-ai/plugin";
 import { getConfigIssue, resolveConfig } from "./config.js";
 import { findImagePathsInText, findInlineImageDataUris, formatBytes, isImageFilePart, isImageFilePath, loadImageFromSource, } from "./image-detect.js";
 import { ImageStore } from "./image-store.js";
+import { resizeImageIfNeeded } from "./image-resize.js";
 import { callVisionModel } from "./vision-client.js";
 export { resolveConfig, getConfigIssue } from "./config.js";
 export { ImageStore } from "./image-store.js";
+export { resizeImageIfNeeded } from "./image-resize.js";
 export { callVisionModel } from "./vision-client.js";
 export { findImagePathsInText, findInlineImageDataUris, isImageFilePart, isImageFilePath, isImageMime, loadImageFromSource, parseImageDataUri, } from "./image-detect.js";
 const MAIN_MODEL_SYSTEM_HINT = [
@@ -105,16 +107,41 @@ export function createVisionBridgePlugin(deps = {}) {
             });
             return image;
         }
-        async function captureLoadedImage(sessionID, loaded, source, opts) {
-            const { image, isNew } = store.register({
-                sessionID,
+        async function maybeResize(loaded) {
+            if (config.maxImageDimension <= 0)
+                return loaded;
+            const result = await resizeImageIfNeeded({
                 mime: loaded.mime,
                 base64: loaded.base64,
                 dataUrl: loaded.dataUrl,
                 sizeBytes: loaded.sizeBytes,
-                filename: loaded.filename,
+            }, {
+                maxDimension: config.maxImageDimension,
+                quality: config.imageQuality,
+                convertLargePngToJpeg: config.convertLargePngToJpeg,
+            });
+            if (result.resized) {
+                logDebug(config, `Downscaled image ${result.originalWidth ?? "?"}x${result.originalHeight ?? "?"} -> ${result.newWidth ?? "?"}x${result.newHeight ?? "?"} (${formatBytes(loaded.sizeBytes)} -> ${formatBytes(result.sizeBytes)}, ${result.mime})`);
+            }
+            return {
+                ...loaded,
+                mime: result.mime,
+                base64: result.base64,
+                dataUrl: result.dataUrl,
+                sizeBytes: result.sizeBytes,
+            };
+        }
+        async function captureLoadedImage(sessionID, loaded, source, opts) {
+            const processed = await maybeResize(loaded);
+            const { image, isNew } = store.register({
+                sessionID,
+                mime: processed.mime,
+                base64: processed.base64,
+                dataUrl: processed.dataUrl,
+                sizeBytes: processed.sizeBytes,
+                filename: processed.filename,
                 source,
-                origin: loaded.origin,
+                origin: processed.origin,
             });
             logDebug(config, `${isNew ? "Captured" : "Reused"} ${image.id} (${image.mime}, ${formatBytes(image.sizeBytes)}) from ${source}`);
             if (opts?.skipAutoDescribe) {
@@ -496,10 +523,10 @@ export function createVisionBridgePlugin(deps = {}) {
                         }
                         for (const fp of args.file_paths ?? []) {
                             try {
-                                const loaded = await loadImageFromSource(fp, {
+                                const loaded = await maybeResize(await loadImageFromSource(fp, {
                                     baseDir: toolCtx.directory,
                                     signal: toolCtx.abort,
-                                });
+                                }));
                                 const { image } = store.register({
                                     sessionID: toolCtx.sessionID,
                                     mime: loaded.mime,
@@ -518,9 +545,9 @@ export function createVisionBridgePlugin(deps = {}) {
                         }
                         for (const url of args.urls ?? []) {
                             try {
-                                const loaded = await loadImageFromSource(url, {
+                                const loaded = await maybeResize(await loadImageFromSource(url, {
                                     signal: toolCtx.abort,
-                                });
+                                }));
                                 const { image } = store.register({
                                     sessionID: toolCtx.sessionID,
                                     mime: loaded.mime,

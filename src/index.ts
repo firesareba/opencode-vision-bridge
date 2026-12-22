@@ -12,11 +12,13 @@ import {
   type LoadedImage,
 } from "./image-detect.js";
 import { ImageStore } from "./image-store.js";
+import { resizeImageIfNeeded } from "./image-resize.js";
 import type { ImageDetail, ImageSource, StoredImage, VisionBridgeConfig } from "./types.js";
 import { callVisionModel } from "./vision-client.js";
 
 export { resolveConfig, getConfigIssue } from "./config.js";
 export { ImageStore } from "./image-store.js";
+export { resizeImageIfNeeded } from "./image-resize.js";
 export { callVisionModel } from "./vision-client.js";
 export {
   findImagePathsInText,
@@ -151,21 +153,52 @@ export function createVisionBridgePlugin(deps: CreatePluginDeps = {}): Plugin {
       return image;
     }
 
+    async function maybeResize(loaded: LoadedImage): Promise<LoadedImage> {
+      if (config.maxImageDimension <= 0) return loaded;
+      const result = await resizeImageIfNeeded(
+        {
+          mime: loaded.mime,
+          base64: loaded.base64,
+          dataUrl: loaded.dataUrl,
+          sizeBytes: loaded.sizeBytes,
+        },
+        {
+          maxDimension: config.maxImageDimension,
+          quality: config.imageQuality,
+          convertLargePngToJpeg: config.convertLargePngToJpeg,
+        },
+      );
+      if (result.resized) {
+        logDebug(
+          config,
+          `Downscaled image ${result.originalWidth ?? "?"}x${result.originalHeight ?? "?"} -> ${result.newWidth ?? "?"}x${result.newHeight ?? "?"} (${formatBytes(loaded.sizeBytes)} -> ${formatBytes(result.sizeBytes)}, ${result.mime})`,
+        );
+      }
+      return {
+        ...loaded,
+        mime: result.mime,
+        base64: result.base64,
+        dataUrl: result.dataUrl,
+        sizeBytes: result.sizeBytes,
+      };
+    }
+
     async function captureLoadedImage(
       sessionID: string,
       loaded: LoadedImage,
       source: ImageSource,
       opts?: { skipAutoDescribe?: boolean },
     ): Promise<{ image: StoredImage; skippedDescribe: boolean }> {
+      const processed = await maybeResize(loaded);
       const { image, isNew } = store.register({
         sessionID,
-        mime: loaded.mime,
-        base64: loaded.base64,
-        dataUrl: loaded.dataUrl,
-        sizeBytes: loaded.sizeBytes,
-        filename: loaded.filename,
+        mime: processed.mime,
+        base64: processed.base64,
+        dataUrl: processed.dataUrl,
+        sizeBytes: processed.sizeBytes,
+        filename: processed.filename,
         source,
-        origin: loaded.origin,
+        origin: processed.origin,
       });
       logDebug(config, `${isNew ? "Captured" : "Reused"} ${image.id} (${image.mime}, ${formatBytes(image.sizeBytes)}) from ${source}`);
       if (opts?.skipAutoDescribe) {
@@ -642,10 +675,12 @@ export function createVisionBridgePlugin(deps: CreatePluginDeps = {}): Plugin {
 
             for (const fp of args.file_paths ?? []) {
               try {
-                const loaded = await loadImageFromSource(fp, {
-                  baseDir: toolCtx.directory,
-                  signal: toolCtx.abort,
-                });
+                const loaded = await maybeResize(
+                  await loadImageFromSource(fp, {
+                    baseDir: toolCtx.directory,
+                    signal: toolCtx.abort,
+                  }),
+                );
                 const { image } = store.register({
                   sessionID: toolCtx.sessionID,
                   mime: loaded.mime,
@@ -666,9 +701,11 @@ export function createVisionBridgePlugin(deps: CreatePluginDeps = {}): Plugin {
 
             for (const url of args.urls ?? []) {
               try {
-                const loaded = await loadImageFromSource(url, {
-                  signal: toolCtx.abort,
-                });
+                const loaded = await maybeResize(
+                  await loadImageFromSource(url, {
+                    signal: toolCtx.abort,
+                  }),
+                );
                 const { image } = store.register({
                   sessionID: toolCtx.sessionID,
                   mime: loaded.mime,

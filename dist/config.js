@@ -110,6 +110,13 @@ export function resolveConfig(rawOptions, env = process.env) {
         maxImagesPerSession: Math.max(1, Math.round(parseNumber(opts.maxImagesPerSession ??
             opts.max_images_per_session ??
             env.OPENCODE_VISION_MAX_IMAGES_PER_SESSION, 50))),
+        maxImageDimension: Math.max(0, Math.round(parseNumber(opts.maxImageDimension ??
+            opts.max_image_dimension ??
+            env.OPENCODE_VISION_MAX_DIMENSION, 1280))),
+        imageQuality: Math.min(100, Math.max(10, Math.round(parseNumber(opts.imageQuality ?? opts.image_quality ?? env.OPENCODE_VISION_IMAGE_QUALITY, 85)))),
+        convertLargePngToJpeg: parseBool(opts.convertLargePngToJpeg ??
+            opts.convert_large_png_to_jpeg ??
+            env.OPENCODE_VISION_CONVERT_LARGE_PNG_TO_JPEG, true),
         visionSystemPrompt: typeof opts.visionSystemPrompt === "string"
             ? opts.visionSystemPrompt
             : typeof env.OPENCODE_VISION_SYSTEM_PROMPT === "string"

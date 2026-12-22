@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { createVisionBridgePlugin, ImageStore, resolveConfig } from "../dist/index.js";
+import { createVisionBridgePlugin, ImageStore, resizeImageIfNeeded, resolveConfig } from "../dist/index.js";
 import { callVisionModel } from "../dist/vision-client.js";
 import { findInlineImageDataUris, parseImageDataUri } from "../dist/image-detect.js";
 
@@ -494,5 +494,64 @@ describe("VisionBridgePlugin hooks & tools", () => {
     assert.equal(calls.length, 0);
     assert.equal(messages[0].parts[0].type, "text");
     assert.ok(messages[0].parts[0].text.includes("stripped by /strip-images"));
+  });
+});
+
+function createSolidBmp(width: number, height: number): Buffer {
+  const rowStride = Math.ceil((width * 3) / 4) * 4;
+  const pixelBytes = rowStride * height;
+  const fileSize = 54 + pixelBytes;
+  const buf = Buffer.alloc(fileSize);
+  buf.write("BM", 0);
+  buf.writeUInt32LE(fileSize, 2);
+  buf.writeUInt32LE(54, 10);
+  buf.writeUInt32LE(40, 14); // BITMAPINFOHEADER
+  buf.writeInt32LE(width, 18);
+  buf.writeInt32LE(height, 22);
+  buf.writeUInt16LE(1, 26); // planes
+  buf.writeUInt16LE(24, 28); // 24-bit RGB
+  buf.writeUInt32LE(pixelBytes, 34);
+  buf.fill(0x88, 54);
+  return buf;
+}
+
+describe("image resolution downscaling", () => {
+  it("downscales oversized images to maxImageDimension on macOS", async (t) => {
+    if (process.platform !== "darwin") {
+      t.skip("Uses built-in macOS sips");
+      return;
+    }
+    const bmp = createSolidBmp(2400, 1600);
+    const base64 = bmp.toString("base64");
+    const result = await resizeImageIfNeeded(
+      {
+        mime: "image/bmp",
+        base64,
+        dataUrl: `data:image/bmp;base64,${base64}`,
+        sizeBytes: bmp.byteLength,
+      },
+      { maxDimension: 1280, quality: 85, convertLargePngToJpeg: false },
+    );
+    assert.equal(result.resized, true);
+    assert.equal(result.originalWidth, 2400);
+    assert.equal(result.originalHeight, 1600);
+    assert.ok((result.newWidth ?? 0) <= 1280);
+    assert.ok((result.newHeight ?? 0) <= 1280);
+    assert.ok(result.sizeBytes < bmp.byteLength);
+  });
+
+  it("skips resizing when maxDimension is 0", async () => {
+    const bmp = createSolidBmp(2000, 1000);
+    const base64 = bmp.toString("base64");
+    const result = await resizeImageIfNeeded(
+      {
+        mime: "image/bmp",
+        base64,
+        dataUrl: `data:image/bmp;base64,${base64}`,
+        sizeBytes: bmp.byteLength,
+      },
+      { maxDimension: 0 },
+    );
+    assert.equal(result.resized, false);
   });
 });
