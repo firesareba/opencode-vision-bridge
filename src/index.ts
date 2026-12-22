@@ -13,12 +13,14 @@ import {
 } from "./image-detect.js";
 import { ImageStore } from "./image-store.js";
 import { resizeImageIfNeeded } from "./image-resize.js";
+import { createVisionBridgeV2Plugin } from "./v2.js";
 import type { ImageDetail, ImageSource, StoredImage, VisionBridgeConfig } from "./types.js";
 import { callVisionModel } from "./vision-client.js";
 
 export { resolveConfig, getConfigIssue } from "./config.js";
 export { ImageStore } from "./image-store.js";
 export { resizeImageIfNeeded } from "./image-resize.js";
+export { createVisionBridgeV2Plugin } from "./v2.js";
 export { callVisionModel } from "./vision-client.js";
 export {
   findImagePathsInText,
@@ -811,8 +813,13 @@ export function createVisionBridgePlugin(deps: CreatePluginDeps = {}): Plugin {
 
 export const id = "opencode-vision-bridge";
 
+/** OpenCode v1 hooks-based plugin factory export. */
 export const VisionBridgePlugin: Plugin = createVisionBridgePlugin();
 
+/** OpenCode v1 PluginModule server export. */
 export const server: Plugin = VisionBridgePlugin;
 
-export default VisionBridgePlugin;
+/** Native OpenCode v2 plugin definition (`{ id, setup }`). */
+export const VisionBridgeV2Plugin = createVisionBridgeV2Plugin();
+
+export default VisionBridgeV2Plugin;

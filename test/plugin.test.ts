@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { createVisionBridgePlugin, ImageStore, resizeImageIfNeeded, resolveConfig } from "../dist/index.js";
+import { createVisionBridgePlugin, createVisionBridgeV2Plugin, ImageStore, resizeImageIfNeeded, resolveConfig } from "../dist/index.js";
 import { callVisionModel } from "../dist/vision-client.js";
 import { findInlineImageDataUris, parseImageDataUri } from "../dist/image-detect.js";
 
@@ -553,5 +553,102 @@ describe("image resolution downscaling", () => {
       { maxDimension: 0 },
     );
     assert.equal(result.resized, false);
+  });
+});
+
+describe("OpenCode v2 native plugin definition", () => {
+  it("exports id + setup and intercepts media parts, tool-result files, and registers tools & /strip-images", async () => {
+    const { fetchImpl, calls } = createMockFetch("A settings panel showing dark mode enabled.");
+    const v2 = createVisionBridgeV2Plugin({ fetchImpl, env: {} });
+    assert.equal(v2.id, "opencode-vision-bridge");
+    assert.equal(typeof v2.setup, "function");
+
+    const tools = new Map<string, any>();
+    const commands = new Map<string, any>();
+    const sessionHooks = new Map<string, (e: any) => Promise<void>>();
+    const toolHooks = new Map<string, (e: any) => Promise<void>>();
+
+    const ctx = {
+      options: {
+        provider: "openai",
+        baseURL: "http://localhost:11434/v1",
+        model: "qwen2.5vl:7b",
+      },
+      location: { directory: "/tmp/test-project" },
+      tool: {
+        transform: async (cb: any) => cb({ add: (t: any) => tools.set(t.name, t) }),
+        hook: async (name: string, cb: any) => toolHooks.set(name, cb),
+      },
+      command: {
+        transform: async (cb: any) => cb({ add: (c: any) => commands.set(c.name, c) }),
+      },
+      session: {
+        hook: async (name: string, cb: any) => sessionHooks.set(name, cb),
+      },
+    };
+
+    await v2.setup(ctx);
+
+    assert.ok(tools.has("vision_ask"));
+    assert.ok(tools.has("vision_list_images"));
+    assert.ok(tools.has("vision_strip_images"));
+    assert.ok(commands.has("strip-images"));
+
+    const event = {
+      sessionID: "v2-sess-1",
+      system: [],
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "What is shown?" },
+            {
+              type: "media",
+              filename: "settings.png",
+              media: {
+                source: {
+                  type: "base64",
+                  data: TINY_PNG_BASE64,
+                  mediaType: "image/png",
+                },
+              },
+            },
+          ],
+        },
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              output: {
+                type: "content",
+                value: [
+                  { type: "text", text: "MCP screenshot:" },
+                  {
+                    type: "file",
+                    uri: TINY_PNG_DATA_URL,
+                    mime: "image/png",
+                    name: "mcp.png",
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    };
+
+    await sessionHooks.get("context")!(event);
+
+    // Media part replaced with text summary
+    assert.equal(event.messages[0].content[1].type, "text");
+    assert.ok(event.messages[0].content[1].text.includes("dark mode enabled"));
+    // MCP tool-result file part replaced with text summary (deduplicated -> 1 vision call!)
+    const toolItems = (event.messages[1].content[0] as any).output.value;
+    assert.equal(toolItems[1].type, "text");
+    assert.ok(toolItems[1].text.includes("img_1"));
+    assert.equal(calls.length, 1);
+    // System hint injected
+    assert.equal(event.system.length, 1);
   });
 });

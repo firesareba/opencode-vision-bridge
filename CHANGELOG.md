@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.3.0] - 2026-12-22
+
+### Added
+- Native **OpenCode v2** plugin adapter (`src/v2.ts`) exported as `default` (`{ id: "opencode-vision-bridge", setup }`).
+- Intercepts OpenCode v2 `media` parts (`bytes`, `base64`, `url`), `tool-result` `content` `file` parts, v1 `file` parts, and inline `data:image/...;base64,...` strings across `session.hook("prompt")`, `session.hook("context")`, and `tool.hook("execute.after")`.
+- Registers `vision_ask`, `vision_list_images`, `vision_strip_images`, and `/strip-images` natively via `ctx.tool.transform` and `ctx.command.transform` with plain JSON Schema (zero runtime dependencies).
+- Keeps `VisionBridgePlugin` and `createVisionBridgePlugin` exported for OpenCode v1 compatibility.
+
 ## [1.2.1] - 2026-12-22
 
 ### Fixed

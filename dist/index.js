@@ -5,10 +5,12 @@ import { getConfigIssue, resolveConfig } from "./config.js";
 import { findImagePathsInText, findInlineImageDataUris, formatBytes, isImageFilePart, isImageFilePath, loadImageFromSource, } from "./image-detect.js";
 import { ImageStore } from "./image-store.js";
 import { resizeImageIfNeeded } from "./image-resize.js";
+import { createVisionBridgeV2Plugin } from "./v2.js";
 import { callVisionModel } from "./vision-client.js";
 export { resolveConfig, getConfigIssue } from "./config.js";
 export { ImageStore } from "./image-store.js";
 export { resizeImageIfNeeded } from "./image-resize.js";
+export { createVisionBridgeV2Plugin } from "./v2.js";
 export { callVisionModel } from "./vision-client.js";
 export { findImagePathsInText, findInlineImageDataUris, isImageFilePart, isImageFilePath, isImageMime, loadImageFromSource, parseImageDataUri, } from "./image-detect.js";
 const MAIN_MODEL_SYSTEM_HINT = [
@@ -637,7 +639,11 @@ export function createVisionBridgePlugin(deps = {}) {
     };
 }
 export const id = "opencode-vision-bridge";
+/** OpenCode v1 hooks-based plugin factory export. */
 export const VisionBridgePlugin = createVisionBridgePlugin();
+/** OpenCode v1 PluginModule server export. */
 export const server = VisionBridgePlugin;
-export default VisionBridgePlugin;
+/** Native OpenCode v2 plugin definition (`{ id, setup }`). */
+export const VisionBridgeV2Plugin = createVisionBridgeV2Plugin();
+export default VisionBridgeV2Plugin;
 //# sourceMappingURL=index.js.map
