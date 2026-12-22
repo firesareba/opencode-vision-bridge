@@ -57,6 +57,7 @@ Every setting can be passed as a plugin option in `opencode.json` or via environ
 | `apiKey` | `OPENCODE_VISION_API_KEY` | `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` | Optional for localhost servers (Ollama, LM Studio, etc.) |
 | `model` | `OPENCODE_VISION_MODEL` | `gpt-4o-mini` / `claude-sonnet-4-20250514` / `gemini-2.5-flash` | Vision model ID |
 | `autoDescribe` | `OPENCODE_VISION_AUTO_DESCRIBE` | `true` | Automatically generate a brief initial description when an image is intercepted |
+| `maxAutoDescribePerTurn` | `OPENCODE_VISION_MAX_AUTO_DESCRIBE_PER_TURN` | `3` | Max newly discovered images auto-described in a single turn (prevents old chats from flooding the vision model) |
 | `maxTokens` | `OPENCODE_VISION_MAX_TOKENS` | `1024` | Max output tokens per vision call |
 | `temperature` | `OPENCODE_VISION_TEMPERATURE` | `0.1` | Sampling temperature for the vision model |
 | `detail` | `OPENCODE_VISION_DETAIL` | `"auto"` | `"low"`, `"high"`, or `"auto"` (OpenAI-compatible APIs) |
@@ -131,6 +132,12 @@ Set `GEMINI_API_KEY` (or `OPENCODE_VISION_API_KEY`) in your shell environment.
 
 - **`vision_ask`** — Ask the separate vision model a targeted question about one or more images (`image_ids`, `file_paths`, or `urls`). Supports multi-image comparisons.
 - **`vision_list_images`** — List all images captured in the current session with their IDs, filenames, MIME types, sizes, and description status.
+- **`vision_strip_images`** — Strip old images from the current chat (`scope: "session"`) or all historical chats (`scope: "all"`) without sending them to the vision model.
+
+## Optional Slash Command
+
+- **`/strip-images`** — Silently strips existing images in the current chat so they aren't sent to either the main model or the vision model.
+- **`/strip-images all`** — Enables strip mode across all historical chats and clears cached session images.
 
 ---
 

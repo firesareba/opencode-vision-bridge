@@ -13,6 +13,8 @@ export interface VisionBridgeConfig {
   model: string;
   /** Automatically ask the vision model for an initial description when an image is intercepted. Default: true. */
   autoDescribe: boolean;
+  /** Maximum number of newly discovered images to auto-describe in a single messages.transform pass. Older images beyond this cap are still stripped and can be inspected on demand via vision_ask. Default: 3. */
+  maxAutoDescribePerTurn: number;
   /** Maximum tokens for each vision model response. Default: 1024. */
   maxTokens: number;
   /** Temperature for the vision model. Default: 0.1. */

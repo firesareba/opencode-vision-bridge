@@ -43,6 +43,46 @@ function createAbortSignal(timeoutMs: number, externalSignal?: AbortSignal): {
   };
 }
 
+function sleepWithSignal(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason ?? new Error("Aborted"));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal.reason ?? new Error("Aborted"));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+async function fetchWithRetry(
+  fetchImpl: typeof fetch,
+  url: string,
+  init: RequestInit,
+  signal: AbortSignal,
+  maxRetries = 2,
+): Promise<Response> {
+  let lastResponse: Response | undefined;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const response = await fetchImpl(url, init);
+    if (response.status !== 429 && response.status !== 503) {
+      return response;
+    }
+    lastResponse = response;
+    if (attempt < maxRetries) {
+      const delayMs = 1000 * Math.pow(2, attempt) + Math.floor(Math.random() * 250);
+      await sleepWithSignal(delayMs, signal);
+    }
+  }
+  return lastResponse!;
+}
+
 /**
  * Calls a dedicated vision model with ONLY the images and the prompt.
  * Never includes OpenCode's system prompt, MCP servers, tools, or chat history.
@@ -110,7 +150,7 @@ async function callOpenAICompatible(
     headers.authorization = `Bearer ${config.apiKey}`;
   }
 
-  const response = await fetchImpl(url, {
+  const response = await fetchWithRetry(fetchImpl, url, {
     method: "POST",
     headers,
     signal,
@@ -120,7 +160,7 @@ async function callOpenAICompatible(
       max_tokens: config.maxTokens,
       temperature: config.temperature,
     }),
-  });
+  }, signal);
 
   if (!response.ok) {
     const body = await response.text().catch(() => "");
@@ -210,12 +250,12 @@ async function callAnthropic(
     headers["x-api-key"] = config.apiKey;
   }
 
-  const response = await fetchImpl(url, {
+  const response = await fetchWithRetry(fetchImpl, url, {
     method: "POST",
     headers,
     signal,
     body: JSON.stringify(payload),
-  });
+  }, signal);
 
   if (!response.ok) {
     const body = await response.text().catch(() => "");
@@ -293,7 +333,7 @@ async function callGemini(
     };
   }
 
-  const response = await fetchImpl(url, {
+  const response = await fetchWithRetry(fetchImpl, url, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -301,7 +341,7 @@ async function callGemini(
     },
     signal,
     body: JSON.stringify(payload),
-  });
+  }, signal);
 
   if (!response.ok) {
     const body = await response.text().catch(() => "");

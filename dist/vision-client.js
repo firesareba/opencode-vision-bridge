@@ -34,6 +34,38 @@ function createAbortSignal(timeoutMs, externalSignal) {
         },
     };
 }
+function sleepWithSignal(ms, signal) {
+    return new Promise((resolve, reject) => {
+        if (signal.aborted) {
+            reject(signal.reason ?? new Error("Aborted"));
+            return;
+        }
+        const timer = setTimeout(() => {
+            signal.removeEventListener("abort", onAbort);
+            resolve();
+        }, ms);
+        const onAbort = () => {
+            clearTimeout(timer);
+            reject(signal.reason ?? new Error("Aborted"));
+        };
+        signal.addEventListener("abort", onAbort, { once: true });
+    });
+}
+async function fetchWithRetry(fetchImpl, url, init, signal, maxRetries = 2) {
+    let lastResponse;
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+        const response = await fetchImpl(url, init);
+        if (response.status !== 429 && response.status !== 503) {
+            return response;
+        }
+        lastResponse = response;
+        if (attempt < maxRetries) {
+            const delayMs = 1000 * Math.pow(2, attempt) + Math.floor(Math.random() * 250);
+            await sleepWithSignal(delayMs, signal);
+        }
+    }
+    return lastResponse;
+}
 /**
  * Calls a dedicated vision model with ONLY the images and the prompt.
  * Never includes OpenCode's system prompt, MCP servers, tools, or chat history.
@@ -87,7 +119,7 @@ async function callOpenAICompatible(config, input, signal, fetchImpl) {
     if (config.apiKey) {
         headers.authorization = `Bearer ${config.apiKey}`;
     }
-    const response = await fetchImpl(url, {
+    const response = await fetchWithRetry(fetchImpl, url, {
         method: "POST",
         headers,
         signal,
@@ -97,7 +129,7 @@ async function callOpenAICompatible(config, input, signal, fetchImpl) {
             max_tokens: config.maxTokens,
             temperature: config.temperature,
         }),
-    });
+    }, signal);
     if (!response.ok) {
         const body = await response.text().catch(() => "");
         throw new Error(`Vision model request failed (${response.status} ${response.statusText}): ${body.slice(0, 500)}`);
@@ -157,12 +189,12 @@ async function callAnthropic(config, input, signal, fetchImpl) {
     if (config.apiKey) {
         headers["x-api-key"] = config.apiKey;
     }
-    const response = await fetchImpl(url, {
+    const response = await fetchWithRetry(fetchImpl, url, {
         method: "POST",
         headers,
         signal,
         body: JSON.stringify(payload),
-    });
+    }, signal);
     if (!response.ok) {
         const body = await response.text().catch(() => "");
         throw new Error(`Anthropic vision request failed (${response.status} ${response.statusText}): ${body.slice(0, 500)}`);
@@ -216,7 +248,7 @@ async function callGemini(config, input, signal, fetchImpl) {
             parts: [{ text: config.visionSystemPrompt.trim() }],
         };
     }
-    const response = await fetchImpl(url, {
+    const response = await fetchWithRetry(fetchImpl, url, {
         method: "POST",
         headers: {
             "content-type": "application/json",
@@ -224,7 +256,7 @@ async function callGemini(config, input, signal, fetchImpl) {
         },
         signal,
         body: JSON.stringify(payload),
-    });
+    }, signal);
     if (!response.ok) {
         const body = await response.text().catch(() => "");
         throw new Error(`Gemini vision request failed (${response.status} ${response.statusText}): ${body.slice(0, 500)}`);

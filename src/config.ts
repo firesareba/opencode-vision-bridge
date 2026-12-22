@@ -126,6 +126,17 @@ export function resolveConfig(
       opts.autoDescribe ?? opts.auto_describe ?? env.OPENCODE_VISION_AUTO_DESCRIBE,
       true,
     ),
+    maxAutoDescribePerTurn: Math.max(
+      0,
+      Math.round(
+        parseNumber(
+          opts.maxAutoDescribePerTurn ??
+            opts.max_auto_describe_per_turn ??
+            env.OPENCODE_VISION_MAX_AUTO_DESCRIBE_PER_TURN,
+          3,
+        ),
+      ),
+    ),
     maxTokens: Math.max(
       64,
       Math.round(

@@ -109,6 +109,8 @@ export function createVisionBridgePlugin(deps: CreatePluginDeps = {}): Plugin {
   return async (ctx, rawOptions?: PluginOptions) => {
     const config = resolveConfig(rawOptions, deps.env);
     const store = new ImageStore(config.maxImagesPerSession);
+    const strippedSessions = new Set<string>();
+    let stripAllHistorical = false;
 
     const configIssue = getConfigIssue(config);
     if (configIssue) {
@@ -153,7 +155,8 @@ export function createVisionBridgePlugin(deps: CreatePluginDeps = {}): Plugin {
       sessionID: string,
       loaded: LoadedImage,
       source: ImageSource,
-    ): Promise<StoredImage> {
+      opts?: { skipAutoDescribe?: boolean },
+    ): Promise<{ image: StoredImage; skippedDescribe: boolean }> {
       const { image, isNew } = store.register({
         sessionID,
         mime: loaded.mime,
@@ -165,13 +168,34 @@ export function createVisionBridgePlugin(deps: CreatePluginDeps = {}): Plugin {
         origin: loaded.origin,
       });
       logDebug(config, `${isNew ? "Captured" : "Reused"} ${image.id} (${image.mime}, ${formatBytes(image.sizeBytes)}) from ${source}`);
-      return ensureSummary(image);
+      if (opts?.skipAutoDescribe) {
+        return { image, skippedDescribe: image.summary === undefined };
+      }
+      await ensureSummary(image);
+      return { image, skippedDescribe: false };
+    }
+
+    function formatStrippedPlaceholder(label: string, mime: string): string {
+      const namePart = label ? `${label}, ` : "";
+      return `[Image (${namePart}${mime}) stripped by /strip-images — NOT sent to the main model or vision model.]`;
+    }
+
+    function formatLazyPlaceholder(image: StoredImage): string {
+      const label = image.filename ? `${image.filename}, ` : "";
+      return [
+        `[Image ${image.id} (${label}${image.mime}, ${formatBytes(image.sizeBytes)}, source: ${image.source}) stripped from chat history — auto-description skipped to avoid sending all old images at once.]`,
+        `To inspect this image on demand, call \`vision_ask\` with image_ids: ["${image.id}"] and your exact question.`,
+      ].join("\n");
     }
 
     async function replaceInlineDataUrisInText(
       sessionID: string,
       text: string,
       source: ImageSource,
+      opts?: {
+        stripOnly?: boolean;
+        autoDescribeBudget?: { remaining: number };
+      },
     ): Promise<{ text: string; replacedCount: number }> {
       const found = findInlineImageDataUris(text);
       if (found.length === 0) {
@@ -179,23 +203,35 @@ export function createVisionBridgePlugin(deps: CreatePluginDeps = {}): Plugin {
       }
 
       let updated = text;
-      // Deduplicate identical data URIs within the same text block
       const seen = new Map<string, string>();
       for (const item of found) {
         let placeholder = seen.get(item.fullMatch);
         if (!placeholder) {
-          const image = await captureLoadedImage(
-            sessionID,
-            {
-              mime: item.mime,
-              base64: item.base64,
-              dataUrl: item.dataUrl,
-              sizeBytes: item.sizeBytes,
-              origin: source,
-            },
-            source,
-          );
-          placeholder = formatImagePlaceholder(image, config);
+          if (opts?.stripOnly) {
+            placeholder = formatStrippedPlaceholder("", item.mime);
+          } else {
+            const skipAutoDescribe =
+              opts?.autoDescribeBudget !== undefined &&
+              opts.autoDescribeBudget.remaining <= 0;
+            const { image, skippedDescribe } = await captureLoadedImage(
+              sessionID,
+              {
+                mime: item.mime,
+                base64: item.base64,
+                dataUrl: item.dataUrl,
+                sizeBytes: item.sizeBytes,
+                origin: source,
+              },
+              source,
+              { skipAutoDescribe },
+            );
+            if (!skippedDescribe && opts?.autoDescribeBudget && image.summary !== undefined) {
+              opts.autoDescribeBudget.remaining = Math.max(0, opts.autoDescribeBudget.remaining - 1);
+            }
+            placeholder = skippedDescribe
+              ? formatLazyPlaceholder(image)
+              : formatImagePlaceholder(image, config);
+          }
           seen.set(item.fullMatch, placeholder);
         }
         updated = updated.split(item.fullMatch).join(placeholder);
@@ -208,8 +244,13 @@ export function createVisionBridgePlugin(deps: CreatePluginDeps = {}): Plugin {
       sessionID: string,
       parts: AnyPart[],
       defaultSource: ImageSource,
+      opts?: {
+        stripOnly?: boolean;
+        autoDescribeBudget?: { remaining: number };
+      },
     ): Promise<AnyPart[]> {
       const nextParts: AnyPart[] = [];
+      const stripOnly = opts?.stripOnly ?? false;
 
       for (const part of parts) {
         if (!part || typeof part !== "object") {
@@ -219,19 +260,47 @@ export function createVisionBridgePlugin(deps: CreatePluginDeps = {}): Plugin {
 
         // 1. FilePart containing an image (chat attachment, MCP file part, etc.)
         if (isImageFilePart(part)) {
+          if (stripOnly) {
+            nextParts.push({
+              id: part.id ?? `vision-stripped-${Date.now()}`,
+              sessionID: part.sessionID ?? sessionID,
+              messageID: part.messageID ?? "",
+              type: "text",
+              text: formatStrippedPlaceholder(
+                typeof part.filename === "string" ? part.filename : "",
+                typeof part.mime === "string" ? part.mime : "image/*",
+              ),
+              synthetic: true,
+              metadata: { visionBridgeStripped: true },
+            });
+            continue;
+          }
           try {
             const loaded = await loadImageFromSource(String(part.url ?? ""), {
               mimeHint: typeof part.mime === "string" ? part.mime : undefined,
               filenameHint: typeof part.filename === "string" ? part.filename : undefined,
               baseDir: ctx.directory,
             });
-            const image = await captureLoadedImage(sessionID, loaded, defaultSource);
+            const skipAutoDescribe =
+              opts?.autoDescribeBudget !== undefined &&
+              opts.autoDescribeBudget.remaining <= 0;
+            const { image, skippedDescribe } = await captureLoadedImage(
+              sessionID,
+              loaded,
+              defaultSource,
+              { skipAutoDescribe },
+            );
+            if (!skippedDescribe && opts?.autoDescribeBudget && image.summary !== undefined) {
+              opts.autoDescribeBudget.remaining = Math.max(0, opts.autoDescribeBudget.remaining - 1);
+            }
             nextParts.push({
               id: part.id ?? `vision-${image.id}`,
               sessionID: part.sessionID ?? sessionID,
               messageID: part.messageID ?? "",
               type: "text",
-              text: formatImagePlaceholder(image, config),
+              text: skippedDescribe
+                ? formatLazyPlaceholder(image)
+                : formatImagePlaceholder(image, config),
               synthetic: true,
               metadata: {
                 visionBridgeImageID: image.id,
@@ -261,6 +330,7 @@ export function createVisionBridgePlugin(deps: CreatePluginDeps = {}): Plugin {
             sessionID,
             part.text,
             defaultSource === "chat" ? "chat" : "tool-output-data-uri",
+            opts,
           );
           if (replaced.replacedCount > 0) {
             part.text = replaced.text;
@@ -279,19 +349,46 @@ export function createVisionBridgePlugin(deps: CreatePluginDeps = {}): Plugin {
             const keptAttachments: AnyPart[] = [];
             for (const att of state.attachments as AnyPart[]) {
               if (att && isImageFilePart(att)) {
-                try {
-                  const loaded = await loadImageFromSource(String(att.url ?? ""), {
-                    mimeHint: typeof att.mime === "string" ? att.mime : undefined,
-                    filenameHint: typeof att.filename === "string" ? att.filename : undefined,
-                    baseDir: ctx.directory,
-                  });
-                  const image = await captureLoadedImage(sessionID, loaded, "tool-attachment");
-                  addedNotes.push(formatImagePlaceholder(image, config));
-                } catch (err) {
-                  const errMsg = err instanceof Error ? err.message : String(err);
+                if (stripOnly) {
                   addedNotes.push(
-                    `[Tool image attachment (${att.filename ?? att.mime ?? "unknown"}) was stripped before reaching you, but failed to load for the vision model: ${errMsg}]`,
+                    formatStrippedPlaceholder(
+                      typeof att.filename === "string" ? att.filename : "",
+                      typeof att.mime === "string" ? att.mime : "image/*",
+                    ),
                   );
+                } else {
+                  try {
+                    const loaded = await loadImageFromSource(String(att.url ?? ""), {
+                      mimeHint: typeof att.mime === "string" ? att.mime : undefined,
+                      filenameHint: typeof att.filename === "string" ? att.filename : undefined,
+                      baseDir: ctx.directory,
+                    });
+                    const skipAutoDescribe =
+                      opts?.autoDescribeBudget !== undefined &&
+                      opts.autoDescribeBudget.remaining <= 0;
+                    const { image, skippedDescribe } = await captureLoadedImage(
+                      sessionID,
+                      loaded,
+                      "tool-attachment",
+                      { skipAutoDescribe },
+                    );
+                    if (!skippedDescribe && opts?.autoDescribeBudget && image.summary !== undefined) {
+                      opts.autoDescribeBudget.remaining = Math.max(
+                        0,
+                        opts.autoDescribeBudget.remaining - 1,
+                      );
+                    }
+                    addedNotes.push(
+                      skippedDescribe
+                        ? formatLazyPlaceholder(image)
+                        : formatImagePlaceholder(image, config),
+                    );
+                  } catch (err) {
+                    const errMsg = err instanceof Error ? err.message : String(err);
+                    addedNotes.push(
+                      `[Tool image attachment (${att.filename ?? att.mime ?? "unknown"}) was stripped before reaching you, but failed to load for the vision model: ${errMsg}]`,
+                    );
+                  }
                 }
               } else {
                 keptAttachments.push(att);
@@ -305,6 +402,7 @@ export function createVisionBridgePlugin(deps: CreatePluginDeps = {}): Plugin {
               sessionID,
               state.output,
               "tool-output-data-uri",
+              opts,
             );
             if (replaced.replacedCount > 0) {
               state.output = replaced.text;
@@ -328,7 +426,53 @@ export function createVisionBridgePlugin(deps: CreatePluginDeps = {}): Plugin {
       return nextParts;
     }
 
+    function executeStrip(sessionID: string, scope: "session" | "all"): string {
+      if (scope === "all") {
+        stripAllHistorical = true;
+        for (const id of store.sessionIDs()) {
+          strippedSessions.add(id);
+        }
+        strippedSessions.add(sessionID);
+        const cleared = store.clearAllSessions();
+        return `Strip mode enabled for all historical chats. Cleared ${cleared.images} cached image(s) across ${cleared.sessions} session(s). Existing images in old chats will now be stripped silently without calling the vision model.`;
+      }
+
+      strippedSessions.add(sessionID);
+      const removed = store.clearSession(sessionID);
+      return `Strip mode enabled for this session (${sessionID}). Cleared ${removed} cached image(s). Existing images in this chat will now be stripped silently without calling the vision model.`;
+    }
+
     return {
+      // Register optional `/strip-images` slash command
+      config: async (openCodeConfig) => {
+        openCodeConfig.command = openCodeConfig.command ?? {};
+        if (!openCodeConfig.command["strip-images"]) {
+          openCodeConfig.command["strip-images"] = {
+            description:
+              "Strip old images from this chat (or pass `all` for all chats) without sending them to the vision model.",
+            template: "Images have been stripped. Reply briefly confirming.",
+          };
+        }
+      },
+
+      // Handle `/strip-images` command directly inside the plugin
+      "command.execute.before": async (input, output) => {
+        if (input.command !== "strip-images") return;
+        const arg = (input.arguments ?? "").trim().toLowerCase();
+        const scope: "session" | "all" = arg === "all" ? "all" : "session";
+        const resultText = executeStrip(input.sessionID, scope);
+        output.parts = [
+          {
+            id: `vision-strip-${Date.now()}`,
+            sessionID: input.sessionID,
+            messageID: "",
+            type: "text",
+            text: resultText,
+            synthetic: true,
+          } as any,
+        ];
+      },
+
       // 1. Intercept images attached directly in the chat window
       "chat.message": async (input, output) => {
         if (!Array.isArray(output.parts) || output.parts.length === 0) return;
@@ -366,7 +510,7 @@ export function createVisionBridgePlugin(deps: CreatePluginDeps = {}): Plugin {
                 const loaded = await loadImageFromSource(resolved, {
                   baseDir: ctx.directory,
                 });
-                const image = await captureLoadedImage(input.sessionID, loaded, "tool-file-read");
+                const { image } = await captureLoadedImage(input.sessionID, loaded, "tool-file-read");
                 const note = formatImagePlaceholder(image, config);
                 if (!output.output.includes(image.id)) {
                   output.output = output.output.trim()
@@ -397,7 +541,7 @@ export function createVisionBridgePlugin(deps: CreatePluginDeps = {}): Plugin {
               const loaded = await loadImageFromSource(resolved, {
                 baseDir: ctx.directory,
               });
-              const image = await captureLoadedImage(input.sessionID, loaded, "shell-path");
+              const { image } = await captureLoadedImage(input.sessionID, loaded, "shell-path");
               notes.push(formatImagePlaceholder(image, config));
             } catch (err) {
               logDebug(config, `Failed to capture shell image path ${resolved}`, err);
@@ -411,15 +555,21 @@ export function createVisionBridgePlugin(deps: CreatePluginDeps = {}): Plugin {
 
       // 3. Final safety net before EVERY main LLM call:
       //    Strips any image FilePart from user messages AND tool state.attachments (MCP/read).
+      //    Processes newest messages first so old chats never flood the vision model all at once.
       "experimental.chat.messages.transform": async (_input, output) => {
         if (!Array.isArray(output.messages)) return;
-        for (const msg of output.messages) {
+        const autoDescribeBudget = { remaining: config.maxAutoDescribePerTurn };
+
+        for (let i = output.messages.length - 1; i >= 0; i--) {
+          const msg = output.messages[i];
           const sessionID = msg.info?.sessionID ?? "default";
           if (!Array.isArray(msg.parts)) continue;
+          const stripOnly = stripAllHistorical || strippedSessions.has(sessionID);
           msg.parts = (await transformPartList(
             sessionID,
             msg.parts as AnyPart[],
             msg.info?.role === "user" ? "chat" : "tool-attachment",
+            { stripOnly, autoDescribeBudget },
           )) as typeof msg.parts;
         }
       },
@@ -601,6 +751,20 @@ export function createVisionBridgePlugin(deps: CreatePluginDeps = {}): Plugin {
               return `- ${img.id}${name}: ${img.mime}, ${formatBytes(img.sizeBytes)}, source=${img.source}, status=${status}`;
             });
             return `Captured images in this session (${images.length}):\n${lines.join("\n")}`;
+          },
+        }),
+
+        vision_strip_images: tool({
+          description:
+            "Strip old images from the current chat (or all chats) without sending them to the vision model. Useful when opening an old conversation with many historical screenshots.",
+          args: {
+            scope: tool.schema
+              .enum(["session", "all"])
+              .optional()
+              .describe('"session" (default) strips the current chat; "all" enables strip mode for all historical chats.'),
+          },
+          async execute(args, toolCtx) {
+            return executeStrip(toolCtx.sessionID, args.scope ?? "session");
           },
         }),
       },

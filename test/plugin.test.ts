@@ -393,4 +393,106 @@ describe("VisionBridgePlugin hooks & tools", () => {
     assert.ok(chatOutput.parts[0].text.includes("img_1"));
     assert.ok(chatOutput.parts[0].text.includes("No API key configured"));
   });
+
+  it("caps auto-descriptions per turn on old chats and prioritizes newest images", async () => {
+    const { fetchImpl, calls } = createMockFetch("Recent screenshot.");
+    const pluginFactory = createVisionBridgePlugin({ fetchImpl, env: {} });
+    const hooks = await pluginFactory(makeFakePluginCtx(), {
+      provider: "openai",
+      baseURL: "http://localhost:11434/v1",
+      model: "qwen2.5vl:7b",
+      maxAutoDescribePerTurn: 1,
+    });
+
+    const imgOld = `data:image/png;base64,${TINY_PNG_BASE64}`;
+    // Use a slightly different valid base64 payload for the newer image
+    const imgNew = `data:image/png;base64,${TINY_PNG_BASE64.slice(0, -4)}AAAA`;
+
+    const messages = [
+      {
+        info: { id: "m1", sessionID: "sess-old", role: "user" } as any,
+        parts: [
+          {
+            id: "p-old",
+            sessionID: "sess-old",
+            messageID: "m1",
+            type: "file",
+            mime: "image/png",
+            filename: "old.png",
+            url: imgOld,
+          },
+        ] as any[],
+      },
+      {
+        info: { id: "m2", sessionID: "sess-old", role: "user" } as any,
+        parts: [
+          {
+            id: "p-new",
+            sessionID: "sess-old",
+            messageID: "m2",
+            type: "file",
+            mime: "image/png",
+            filename: "new.png",
+            url: imgNew,
+          },
+        ] as any[],
+      },
+    ];
+
+    await hooks["experimental.chat.messages.transform"]!({}, { messages });
+
+    // Only the newest image should have triggered a vision call
+    assert.equal(calls.length, 1);
+    assert.ok(messages[1].parts[0].text.includes("Recent screenshot."));
+    // Older image is still stripped and assigned an ID for on-demand vision_ask
+    assert.equal(messages[0].parts[0].type, "text");
+    assert.ok(messages[0].parts[0].text.includes("auto-description skipped"));
+    assert.ok(messages[0].parts[0].text.includes("vision_ask"));
+  });
+
+  it("registers and executes /strip-images command without calling the vision model", async () => {
+    const { fetchImpl, calls } = createMockFetch("Should never be called.");
+    const pluginFactory = createVisionBridgePlugin({ fetchImpl, env: {} });
+    const hooks = await pluginFactory(makeFakePluginCtx(), {
+      provider: "openai",
+      baseURL: "http://localhost:11434/v1",
+      model: "qwen2.5vl:7b",
+    });
+
+    // Registers slash command in OpenCode config
+    const openCodeConfig: any = {};
+    await hooks.config!(openCodeConfig);
+    assert.ok(openCodeConfig.command["strip-images"]);
+
+    // Run `/strip-images all`
+    const cmdOut = { parts: [] as any[] };
+    await hooks["command.execute.before"]!(
+      { command: "strip-images", sessionID: "sess-strip", arguments: "all" },
+      cmdOut,
+    );
+    assert.ok(cmdOut.parts[0].text.includes("Strip mode enabled for all historical chats"));
+
+    // Historical image in another session is now stripped silently with 0 vision API calls
+    const messages = [
+      {
+        info: { id: "m1", sessionID: "sess-ancient", role: "user" } as any,
+        parts: [
+          {
+            id: "p1",
+            sessionID: "sess-ancient",
+            messageID: "m1",
+            type: "file",
+            mime: "image/png",
+            filename: "old-chat.png",
+            url: TINY_PNG_DATA_URL,
+          },
+        ] as any[],
+      },
+    ];
+
+    await hooks["experimental.chat.messages.transform"]!({}, { messages });
+    assert.equal(calls.length, 0);
+    assert.equal(messages[0].parts[0].type, "text");
+    assert.ok(messages[0].parts[0].text.includes("stripped by /strip-images"));
+  });
 });

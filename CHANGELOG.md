@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.1.0] - 2026-12-22
+
+### Added
+- Optional **`/strip-images`** slash command (and `/strip-images all`) to silently strip historical images from the current chat or all chats without sending them to the vision model.
+- **`vision_strip_images`** tool for triggering session/all image stripping directly from the main model.
+- **`maxAutoDescribePerTurn`** (default `3`, env `OPENCODE_VISION_MAX_AUTO_DESCRIBE_PER_TURN`) so opening old chats with many images never floods the vision model at once. Newest images are auto-described first; older images are still stripped and assigned an `img_N` ID for on-demand `vision_ask` inspection.
+- Automatic retry with backoff on transient HTTP `429` / `503` responses (e.g. Google AI Studio high-demand spikes).
+
 ## [1.0.0] - 2026-12-22
 
 ### Added

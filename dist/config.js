@@ -100,6 +100,9 @@ export function resolveConfig(rawOptions, env = process.env) {
         apiKey,
         model,
         autoDescribe: parseBool(opts.autoDescribe ?? opts.auto_describe ?? env.OPENCODE_VISION_AUTO_DESCRIBE, true),
+        maxAutoDescribePerTurn: Math.max(0, Math.round(parseNumber(opts.maxAutoDescribePerTurn ??
+            opts.max_auto_describe_per_turn ??
+            env.OPENCODE_VISION_MAX_AUTO_DESCRIBE_PER_TURN, 3))),
         maxTokens: Math.max(64, Math.round(parseNumber(opts.maxTokens ?? opts.max_tokens ?? env.OPENCODE_VISION_MAX_TOKENS, 1024))),
         temperature: parseNumber(opts.temperature ?? env.OPENCODE_VISION_TEMPERATURE, 0.1),
         detail: parseDetail(opts.detail ?? env.OPENCODE_VISION_DETAIL),

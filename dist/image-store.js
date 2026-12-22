@@ -129,12 +129,27 @@ export class ImageStore {
     }
     clearSession(sessionID) {
         const bucket = this.sessions.get(sessionID);
+        const count = bucket ? bucket.byId.size : 0;
         if (bucket) {
             for (const id of bucket.order) {
                 this.pendingDescriptions.delete(this.pendingKey(sessionID, id));
             }
         }
         this.sessions.delete(sessionID);
+        return count;
+    }
+    clearAllSessions() {
+        const sessions = this.sessions.size;
+        let images = 0;
+        for (const bucket of this.sessions.values()) {
+            images += bucket.byId.size;
+        }
+        this.sessions.clear();
+        this.pendingDescriptions.clear();
+        return { sessions, images };
+    }
+    sessionIDs() {
+        return Array.from(this.sessions.keys());
     }
     pendingKey(sessionID, id) {
         return `${sessionID}::${id}`;

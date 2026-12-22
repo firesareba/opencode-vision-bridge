@@ -34,7 +34,12 @@ export declare class ImageStore {
         summary?: string;
         error?: string;
     }>;
-    clearSession(sessionID: string): void;
+    clearSession(sessionID: string): number;
+    clearAllSessions(): {
+        sessions: number;
+        images: number;
+    };
+    sessionIDs(): string[];
     private pendingKey;
 }
 //# sourceMappingURL=image-store.d.ts.map
